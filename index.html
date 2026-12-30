@@ -204,34 +204,44 @@
     ];
 
     function renderCodeLines() {
-      const kwRe = /\b(def|for|in|if|else|return|while)\b/g;
-      const fnRe = /\b(petal|shade|render|main|enumerate|range|grid|project|ease|mix|rotate|along|put|gleam|flip|dissolve)\b/g;
-      const strRe = /"[^"]*"/g;
-      const numRe = /\b\d+(?:\.\d+)?\b/g;
-
       const scroll = document.getElementById('codeScroll');
-      const baseHtml = CODE_LINES.map((raw, idx) => {
-        const tokens = [];
-        const escaped = raw
-          .replace(/&/g, '&amp;')
-          .replace(/</g, '&lt;')
-          .replace(/>/g, '&gt;');
+      const kwSet = new Set(['def', 'for', 'in', 'if', 'else', 'return', 'while']);
+      const fnSet = new Set(['petal', 'shade', 'render', 'main', 'enumerate', 'range', 'grid', 'project', 'ease', 'mix', 'rotate', 'along', 'put', 'gleam', 'flip', 'dissolve']);
+      const tokenRe = /("[^"]*"|\b[A-Za-z_]\w*\b|\b\d+(?:\.\d+)?\b)/g;
 
-        const masked = escaped.replace(strRe, (m) => {
-          const id = tokens.length;
-          tokens.push(`<span class="str">${m}</span>`);
-          return `@@T${id}@@`;
-        });
+      const buildRow = (raw, idx) => {
+        const lineEl = document.createElement('div');
+        lineEl.className = 'line';
 
-        const highlighted = masked
-          .replace(kwRe, '<span class="kw">$1</span>')
-          .replace(fnRe, '<span class="fn">$1</span>')
-          .replace(numRe, '<span class="num">$1</span>')
-          .replace(/@@T(\d+)@@/g, (_, i) => tokens[Number(i)]);
+        const lnEl = document.createElement('span');
+        lnEl.className = 'ln';
+        lnEl.textContent = String(idx + 1);
+        lineEl.appendChild(lnEl);
 
-        return `<div class="line"><span class="ln">${idx + 1}</span><span>${highlighted}</span></div>`;
-      }).join('');
-      scroll.innerHTML = baseHtml + baseHtml;
+        const textEl = document.createElement('span');
+        let last = 0;
+        for (const m of raw.matchAll(tokenRe)) {
+          const at = m.index ?? 0;
+          if (at > last) textEl.appendChild(document.createTextNode(raw.slice(last, at)));
+          const tok = m[0];
+          const span = document.createElement('span');
+          if (tok.startsWith('"')) span.className = 'str';
+          else if (/^\d/.test(tok)) span.className = 'num';
+          else if (kwSet.has(tok)) span.className = 'kw';
+          else if (fnSet.has(tok)) span.className = 'fn';
+          span.textContent = tok;
+          textEl.appendChild(span);
+          last = at + tok.length;
+        }
+        if (last < raw.length) textEl.appendChild(document.createTextNode(raw.slice(last)));
+        lineEl.appendChild(textEl);
+        return lineEl;
+      };
+
+      const frag = document.createDocumentFragment();
+      CODE_LINES.forEach((raw, idx) => frag.appendChild(buildRow(raw, idx)));
+      CODE_LINES.forEach((raw, idx) => frag.appendChild(buildRow(raw, idx)));
+      scroll.replaceChildren(frag);
     }
     renderCodeLines();
 
@@ -267,35 +277,36 @@
       return 1 - Math.pow(1 - x, 3);
     }
 
-    // Лепестки букета-лотоса (3 венчика + сердцевина)
-    const PETAL_RINGS = [
-      { count: 5, len: 0.44, width: 0.22, tilt: 0.22, hue: 344, zBias: 0.45 },
-      { count: 7, len: 0.72, width: 0.30, tilt: 0.62, hue: 336, zBias: 0.15 },
-      { count: 9, len: 0.98, width: 0.36, tilt: 1.02, hue: 328, zBias: -0.20 }
+    // Широкий лотос/букет: 3 венчика лепестков, раскрывающихся в стороны и вверх
+    const RINGS = [
+      { count: 6, length: 0.72, spread: 0.62, lift: 0.62, width: 0.24, hue: 344, z: -0.35 },
+      { count: 8, length: 0.96, spread: 0.96, lift: 0.36, width: 0.30, hue: 336, z: 0.05 },
+      { count: 8, length: 0.84, spread: 1.08, lift: 0.06, width: 0.34, hue: 328, z: 0.42 }
     ];
 
     const petals = [];
-    PETAL_RINGS.forEach((ring, ri) => {
+    RINGS.forEach((ring, ri) => {
       for (let i = 0; i < ring.count; i++) {
-        const angle = (i / ring.count) * Math.PI * 2 + ri * 0.42;
+        const baseAngle = ((i + 0.5) / ring.count) * Math.PI * 2 + ri * 0.38;
         petals.push({
           ri,
-          angle,
-          len: ring.len,
+          baseAngle,
+          length: ring.length,
+          spread: ring.spread,
+          lift: ring.lift,
           width: ring.width,
-          tilt: ring.tilt,
           hue: ring.hue,
-          zBias: ring.zBias,
-          phase: i * 0.7 + ri * 1.3
+          z: ring.z,
+          phase: i * 0.8 + ri * 1.4
         });
       }
     });
 
-    const sparks = Array.from({ length: 90 }, () => ({
+    const sparks = Array.from({ length: 85 }, () => ({
       a: Math.random() * Math.PI * 2,
-      r: 0.2 + Math.random() * 1.1,
-      speed: 0.3 + Math.random() * 0.9,
-      size: 1.2 + Math.random() * 2.2,
+      r: 0.25 + Math.random() * 1.15,
+      speed: 0.25 + Math.random() * 0.75,
+      size: 1.2 + Math.random() * 2.1,
       offset: Math.random() * 10
     }));
 
@@ -305,103 +316,104 @@
     function frame(now) {
       const elapsed = (now - startTime) / 1000;
       const cycle = elapsed % 16;
-      const bloom = easeOutCubic((cycle - 0.2) / 4.0);
+      const bloom = easeOutCubic((cycle - 0.15) / 3.6);
       const dissolve = cycle > 12.2 ? Math.min(1, (cycle - 12.2) / 2.6) : 0;
-      const pulse = 0.86 + 0.14 * Math.sin(elapsed * 3.1);
+      const pulse = 0.86 + 0.14 * Math.sin(elapsed * 3.0);
 
-      // Быстрая прокрутка кода (в ~4 раза быстрее прежнего)
+      // Быстрая прокрутка кода
       const halfH = codeScroll.scrollHeight * 0.5;
       if (halfH > 0) {
-        const codeY = -((elapsed * 95) % halfH);
+        const codeY = -((elapsed * 110) % halfH);
         codeScroll.style.transform = `translateY(${codeY}px)`;
       }
 
       ctx.clearRect(0, 0, cw, ch);
 
       const cx = cw * 0.5 + pointerX * 14;
-      const cy = ch * 0.54 + pointerY * 10;
-      const scale = Math.min(cw * 0.44, ch * 0.44) * (0.35 + 0.65 * bloom);
+      const cy = ch * 0.62 + pointerY * 10;
+      const scale = Math.min(cw * 0.36, ch * 0.44) * (0.45 + 0.55 * bloom);
 
       // Неоновое свечение за букетом
-      const glow = ctx.createRadialGradient(cx, cy, scale * 0.08, cx, cy, scale * 1.45);
-      glow.addColorStop(0, `rgba(255, 64, 165, ${0.32 * pulse * (1 - dissolve * 0.7)})`);
-      glow.addColorStop(0.55, `rgba(219, 39, 119, ${0.14 * pulse * (1 - dissolve)})`);
+      const glow = ctx.createRadialGradient(cx, cy - scale * 0.35, scale * 0.08, cx, cy - scale * 0.35, scale * 1.65);
+      glow.addColorStop(0, `rgba(255, 64, 165, ${0.34 * pulse * (1 - dissolve * 0.7)})`);
+      glow.addColorStop(0.55, `rgba(219, 39, 119, ${0.15 * pulse * (1 - dissolve)})`);
       glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
       ctx.fillStyle = glow;
       ctx.fillRect(0, 0, cw, ch);
 
-      // Сортировка лепестков по глубине с учётом лёгкого покачивания
-      const yaw = Math.sin(elapsed * 0.7) * 0.22 + pointerX * 0.28;
-      const drawList = petals.map((p) => {
-        const rot = p.angle + yaw;
-        const depth = Math.sin(rot) * 0.5 + p.zBias;
-        return { ...p, rot, depth };
-      }).sort((a, b) => a.depth - b.depth);
+      const yaw = Math.sin(elapsed * 0.65) * 0.25 + pointerX * 0.32;
+      const ordered = petals
+        .map((p) => {
+          const ang = p.baseAngle + yaw;
+          const depth = Math.sin(ang) * 0.55 + p.z;
+          return { ...p, ang, depth };
+        })
+        .sort((a, b) => a.depth - b.depth);
 
       const alpha = Math.max(0, 1 - dissolve * 1.15);
 
       ctx.save();
-      for (const p of drawList) {
-        const openAngle = p.tilt * (0.2 + 0.85 * bloom);
-        const spread = dissolve * (35 + p.ri * 28);
-        const dirX = Math.cos(p.rot);
-        const px = cx + dirX * spread;
-        const py = cy - dissolve * (26 + p.ri * 14);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
 
-        const rows = 11;
-        const cols = 3;
-        const flow = elapsed * 24 + p.phase * 10;
+      for (const p of ordered) {
+        const cosA = Math.cos(p.ang);
+        const sinA = Math.sin(p.ang);
+        // Горизонтальная составляющая задаёт ширину раскрытия букета
+        const horiz = cosA * (0.35 + 0.85 * bloom) * p.spread;
+        const openMix = 0.28 + 0.72 * bloom;
+        const driftOut = dissolve * (34 + p.ri * 22);
+        const driftUp = dissolve * (24 + p.ri * 10);
 
-        for (let r = 1; r <= rows; r++) {
-          const t = r / rows;
-          const widthEnv = Math.sin(t * Math.PI);
-          const radius = t * p.len * scale * (0.42 + 0.65 * bloom);
-          const lift = -Math.sin(openAngle) * radius * 0.92;
-          const sideSpread = Math.cos(openAngle) * radius * 0.48;
+        const steps = 10;
+        const flow = elapsed * 22 + p.phase * 12;
 
-          const baseX = px + dirX * sideSpread;
-          const baseY = py + lift;
+        for (let s = 1; s <= steps; s++) {
+          const t = s / steps;
+          const env = Math.sin(t * Math.PI);
+          const rLen = t * p.length * scale * openMix;
 
-          for (let c = -cols; c <= cols; c++) {
-            const cNorm = c / cols;
-            if (Math.abs(cNorm) > widthEnv + 0.15) continue;
+          const xCenter = cx + cosA * rLen * (0.55 + 0.65 * Math.abs(horiz)) + cosA * driftOut;
+          const yCenter = cy - t * (p.lift * 0.78 + (1 - Math.abs(cosA)) * 0.42) * scale * openMix - driftUp;
 
-            const perpX = -Math.sin(p.rot) * cNorm * p.width * scale * widthEnv * 0.55;
-            const perpY = Math.cos(t * Math.PI * 0.5) * Math.abs(cNorm) * 4;
-            const x = baseX + perpX;
-            const y = baseY + perpY;
+          // Строка из повторяющейся фразы «я тебя люблю» вдоль дуги лепестка
+          const charsInRow = Math.max(3, Math.round(env * 11));
+          const fontSize = Math.max(8, Math.min(11.5, scale * 0.088));
+          ctx.font = `700 ${fontSize.toFixed(1)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
 
-            const charIdx = Math.floor((r * 3 + c + 6 + flow * 0.18) % PHRASE.length);
-            const chText = PHRASE[(charIdx + PHRASE.length) % PHRASE.length];
+          for (let c = -charsInRow; c <= charsInRow; c += 2) {
+            const cFrac = c / Math.max(1, charsInRow);
+            const perpX = -sinA * cFrac * p.width * scale * (0.35 + 0.85 * env);
+            const perpY = Math.abs(cFrac) * 6 * (1 - t * 0.4) + (1 - env) * 4;
+
+            const idx = Math.floor((s * 2 + c + charsInRow + flow * 0.25) % PHRASE.length);
+            const chText = PHRASE[(idx + PHRASE.length) % PHRASE.length];
             if (chText === ' ') continue;
 
-            const highlight = 0.55 + 0.45 * (1 - Math.abs(cNorm)) * t;
-            const lum = Math.min(92, Math.floor((42 + highlight * 44) * pulse));
+            const shade = 0.5 + 0.5 * (0.5 + 0.5 * sinA) * (0.6 + 0.4 * t);
+            const lum = Math.min(92, Math.floor((42 + shade * 45) * pulse));
 
-            ctx.font = `700 ${Math.max(8.5, 11.5 - p.ri * 1.1)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
             ctx.shadowColor = `hsla(${p.hue}, 100%, 60%, 0.85)`;
             ctx.shadowBlur = 7;
             ctx.fillStyle = `hsla(${p.hue}, 100%, ${lum}%, ${(alpha * (0.55 + 0.45 * t)).toFixed(3)})`;
-            ctx.fillText(chText, x, y);
+            ctx.fillText(chText, xCenter + perpX, yCenter + perpY);
           }
         }
       }
 
-      // Искры при раскрытии и рассыпании
-      for (const s of sparks) {
-        const active = dissolve > 0 ? dissolve : bloom * 0.35;
+      // Искры
+      for (const sp of sparks) {
+        const active = dissolve > 0 ? dissolve : bloom * 0.3;
         if (active <= 0.02) continue;
-        const dist = s.r * scale * (0.5 + active * 1.35);
-        const sx = cx + Math.cos(s.a + elapsed * s.speed * 0.25) * dist;
-        const sy = cy + Math.sin(s.a + elapsed * s.speed * 0.25) * dist - active * 28;
-        const sAlpha = dissolve > 0 ? Math.max(0, (1 - dissolve) * 0.9) : 0.32 * pulse;
+        const dist = sp.r * scale * (0.5 + active * 1.3);
+        const sx = cx + Math.cos(sp.a + elapsed * sp.speed * 0.25) * dist;
+        const sy = cy - scale * 0.35 + Math.sin(sp.a + elapsed * sp.speed * 0.25) * dist - active * 26;
+        const sAlpha = dissolve > 0 ? Math.max(0, (1 - dissolve) * 0.9) : 0.28 * pulse;
         ctx.shadowBlur = 8;
         ctx.shadowColor = 'rgba(255, 80, 175, 0.9)';
         ctx.fillStyle = `rgba(255, 165, 215, ${sAlpha.toFixed(3)})`;
         ctx.beginPath();
-        ctx.arc(sx, sy, s.size, 0, Math.PI * 2);
+        ctx.arc(sx, sy, sp.size, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.restore();
