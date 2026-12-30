@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>bloom.py</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,600;1,600;1,700&display=swap" rel="stylesheet" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #000;
+      color: #ffd6ec;
+      overflow: hidden;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      -webkit-user-select: none;
+      user-select: none;
+    }
+
+    .app {
+      position: relative;
+      width: 100vw;
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+      background: radial-gradient(circle at 50% 42%, rgba(255, 45, 149, 0.14), #000 68%);
+      padding: calc(env(safe-area-inset-top, 12px) + 8px) 10px calc(env(safe-area-inset-bottom, 10px) + 8px);
+      gap: 6px;
+    }
+
+    /* Имя сверху: сразу готовое, без печати и курсора */
+    .header {
+      margin-top: 4px;
+      font-family: "Cormorant Garamond", Georgia, "Times New Roman", serif;
+      font-style: italic;
+      font-weight: 700;
+      font-size: clamp(34px, 9.5vw, 48px);
+      line-height: 1.05;
+      letter-spacing: 0.06em;
+      text-transform: lowercase;
+      color: #fff0f8;
+      text-shadow:
+        0 0 8px rgba(255, 150, 210, 0.95),
+        0 0 22px rgba(255, 36, 145, 0.85),
+        0 0 46px rgba(219, 39, 119, 0.65);
+      z-index: 3;
+    }
+
+    .stage {
+      position: relative;
+      flex: 1 1 auto;
+      width: 100%;
+      min-height: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    canvas#scene {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    /* Нижнее окно bloom.py с нормальной высотой */
+    .code-window {
+      width: 100%;
+      max-width: 540px;
+      height: clamp(215px, 31dvh, 290px);
+      background: rgba(14, 14, 19, 0.95);
+      border: 1px solid rgba(255, 110, 180, 0.24);
+      border-radius: 14px;
+      box-shadow:
+        0 14px 36px rgba(0, 0, 0, 0.9),
+        0 0 26px rgba(255, 45, 149, 0.18);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      z-index: 4;
+      flex-shrink: 0;
+    }
+
+    .titlebar {
+      height: 30px;
+      padding: 0 12px;
+      background: rgba(28, 26, 34, 0.98);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      flex-shrink: 0;
+    }
+    .dot { width: 10px; height: 10px; border-radius: 50%; }
+    .dot.r { background: #ff5f56; }
+    .dot.y { background: #ffbd2e; }
+    .dot.g { background: #27c93f; }
+    .win-title {
+      margin-left: 8px;
+      font-size: 12px;
+      color: rgba(244, 214, 232, 0.82);
+      letter-spacing: 0.02em;
+    }
+
+    .code-body {
+      position: relative;
+      flex: 1;
+      overflow: hidden;
+      padding: 8px 10px;
+      font-size: 10.5px;
+      line-height: 1.45;
+      color: #e2e8f0;
+    }
+    .code-scroll {
+      transition: transform 0.2s linear;
+      will-change: transform;
+    }
+    .line {
+      display: flex;
+      align-items: baseline;
+      white-space: pre;
+    }
+    .ln {
+      width: 28px;
+      color: rgba(148, 163, 184, 0.45);
+      text-align: right;
+      padding-right: 10px;
+      flex-shrink: 0;
+    }
+    .kw { color: #ff6ec7; }
+    .fn { color: #7dd3fc; }
+    .str { color: #86efac; }
+    .num { color: #fde047; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="header">милана</div>
+
+    <div class="stage">
+      <canvas id="scene"></canvas>
+    </div>
+
+    <div class="code-window">
+      <div class="titlebar">
+        <span class="dot r"></span>
+        <span class="dot y"></span>
+        <span class="dot g"></span>
+        <span class="win-title">bloom.py — main()</span>
+      </div>
+      <div class="code-body">
+        <div class="code-scroll" id="codeScroll"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const tg = window.Telegram && window.Telegram.WebApp;
+    if (tg) {
+      tg.ready();
+      tg.expand();
+      tg.setHeaderColor('#000000');
+      tg.setBackgroundColor('#000000');
+    }
+
+    const PHRASE = 'я тебя люблю';
+
+    const CODE_LINES = [
+      '<span class="kw">def</span> <span class="fn">petal</span>(layer, i, u, v, bloom):',
+      '    k, length = LAYERS[layer]',
+      '    phi = <span class="num">2</span> * math.pi * i / k + layer * <span class="num">0.07</span>',
+      '    tilt = mix(<span class="num">0.06</span>, <span class="num">0.30</span> + layer * <span class="num">0.21</span>, ease(bloom))',
+      '    a = tilt + curl(layer, bloom) * u + u',
+      '    <span class="kw">return</span> rotate(phi, along(u * length, a), v * width)',
+      '',
+      '<span class="kw">def</span> <span class="fn">shade</span>(normal, light=(-0.45, -0.70, 0.55)):',
+      '    diffuse = max(<span class="num">0.0</span>, dot(normal, light))',
+      '    rim = (<span class="num">1</span> - abs(normal.y)) ** <span class="num">2</span> * <span class="num">0.35</span>',
+      '    <span class="kw">return</span> <span class="num">0.10</span> + <span class="num">0.78</span> * diffuse + rim',
+      '',
+      '<span class="kw">def</span> <span class="fn">render</span>(screen, t):',
+      '    bloom = ease((t - <span class="num">0.7</span>) / <span class="num">4.3</span>)',
+      '    zbuf = [[<span class="num">-1e9</span>] * cols <span class="kw">for</span> _ <span class="kw">in</span> range(rows)]',
+      '    <span class="kw">for</span> layer, (k, _) <span class="kw">in</span> enumerate(LAYERS):',
+      '        <span class="kw">for</span> i <span class="kw">in</span> range(k):',
+      '            <span class="kw">for</span> u, v <span class="kw">in</span> grid(<span class="num">16</span>, <span class="num">13</span>):',
+      '                p, n = petal(layer, i, u, v, bloom)',
+      '                x, y, depth = project(p, yaw=t * <span class="num">0.45</span>)',
+      '                screen.put(x, y, PHRASE, neon_pink(n))',
+      '    screen.gleam(radius=<span class="num">8</span>, strength=<span class="num">0.85</span>)',
+      '',
+      '<span class="kw">def</span> <span class="fn">main</span>():',
+      '    screen = Screen(title=<span class="str">"милана"</span>)',
+      '    <span class="kw">while</span> screen.open:',
+      '        t = screen.time % <span class="num">15</span>',
+      '        render(screen, t) <span class="kw">if</span> t &lt; <span class="num">10.6</span> <span class="kw">else</span> dissolve(screen)',
+      '        screen.flip(fps=<span class="num">60</span>)'
+    ];
+
+    const codeScroll = document.getElementById('codeScroll');
+    codeScroll.innerHTML = CODE_LINES
+      .map((html, i) => `<div class="line"><span class="ln">${i + 1}</span><span>${html}</span></div>`)
+      .join('');
+
+    const canvas = document.getElementById('scene');
+    const ctx = canvas.getContext('2d');
+
+    let dpr = 1;
+    let cw = 0, ch = 0;
+
+    function resize() {
+      const rect = canvas.getBoundingClientRect();
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      cw = Math.max(1, rect.width);
+      ch = Math.max(1, rect.height);
+      canvas.width = Math.floor(cw * dpr);
+      canvas.height = Math.floor(ch * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    resize();
+    window.addEventListener('resize', resize);
+
+    function easeOutCubic(x) {
+      x = Math.max(0, Math.min(1, x));
+      return 1 - Math.pow(1 - x, 3);
+    }
+
+    // Объёмный бутон розы: слои от внутреннего к внешнему
+    const LAYERS = [
+      { count: 5, radius: 0.19, height: 0.34, open: 0.35, hue: 344 },
+      { count: 6, radius: 0.30, height: 0.24, open: 0.65, hue: 336 },
+      { count: 7, radius: 0.41, height: 0.10, open: 0.95, hue: 328 }
+    ];
+
+    const points = [];
+    LAYERS.forEach((layer, li) => {
+      for (let p = 0; p < layer.count; p++) {
+        const phi = (p / layer.count) * Math.PI * 2 + li * 0.55;
+        for (let u = 0.25; u <= 1.0; u += 0.25) {
+          for (let v = -1; v <= 1; v += 0.5) {
+            const cup = Math.cos(v * Math.PI * 0.45);
+            const rBase = layer.radius * (0.45 + 0.55 * u) * (0.72 + 0.28 * cup);
+            const x = Math.cos(phi + v * 0.32) * rBase;
+            const z = Math.sin(phi + v * 0.32) * rBase;
+            // Вертикальный профиль чаши бутона (не плоский диск)
+            const yClosed = -layer.height * (0.35 + 0.65 * u) + Math.abs(v) * 0.08;
+            const yOpen = (1 - u) * 0.16 - layer.height * 0.25 + Math.pow(v, 2) * 0.14;
+            const light = 0.5 + 0.5 * Math.max(0, Math.min(1, (x * -0.4 - yOpen * 0.8 + z * 0.5 + 0.5)));
+            points.push({
+              x, z, rBase, phi, v, u,
+              yClosed, yOpen,
+              openFactor: layer.open,
+              hue: layer.hue,
+              light,
+              seed: Math.random() * 100
+            });
+          }
+        }
+      }
+    });
+
+    const startTime = performance.now();
+
+    function frame(now) {
+      const elapsed = (now - startTime) / 1000;
+      const cycle = elapsed % 15;
+      const bloom = easeOutCubic((cycle - 0.3) / 4.5);
+      const pulse = 0.82 + 0.18 * Math.sin(elapsed * 3.1);
+      const dissolve = cycle > 10.8 ? Math.min(1, (cycle - 10.8) / 2.6) : 0;
+
+      // Плавная прокрутка окна кода
+      const scrollRatio = Math.min(1, cycle / 12.8);
+      const maxScroll = Math.max(0, codeScroll.scrollHeight - codeScroll.parentElement.clientHeight + 8);
+      codeScroll.style.transform = `translateY(${-scrollRatio * maxScroll}px)`;
+
+      ctx.clearRect(0, 0, cw, ch);
+
+      const cx = cw * 0.5;
+      const cy = ch * 0.52;
+      const baseRadius = Math.min(cw * 0.92, ch * 0.72);
+
+      // Неоновое ореоловое свечение за бутоном
+      const glowR = baseRadius * (0.48 + 0.12 * bloom);
+      const aura = ctx.createRadialGradient(cx, cy, 8, cx, cy, glowR);
+      aura.addColorStop(0, `rgba(255, 56, 155, ${0.34 * pulse * (1 - dissolve * 0.7)})`);
+      aura.addColorStop(0.55, `rgba(219, 39, 119, ${0.15 * pulse * (1 - dissolve)})`);
+      aura.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = aura;
+      ctx.fillRect(0, 0, cw, ch);
+
+      const yaw = elapsed * 0.42;
+      const cosY = Math.cos(yaw);
+      const sinY = Math.sin(yaw);
+
+      const projected = [];
+      for (let i = 0; i < points.length; i++) {
+        const pt = points[i];
+        const openMix = Math.min(1, bloom * (0.55 + 0.65 * pt.openFactor));
+        const spread = 0.55 + 0.52 * openMix;
+        const px = pt.x * spread;
+        const pz = pt.z * spread;
+        const py = pt.yClosed + (pt.yOpen - pt.yClosed) * openMix;
+
+        const rx = px * cosY - pz * sinY;
+        const rz = px * sinY + pz * cosY;
+        const persp = 1.7 / (1.7 + rz * 0.85);
+
+        let sx = cx + rx * baseRadius * persp;
+        let sy = cy + py * baseRadius * persp;
+        let alpha = (0.35 + 0.65 * bloom) * (0.5 + 0.5 * persp);
+
+        if (dissolve > 0) {
+          const ang = pt.seed * 6.28 + dissolve * 2.0;
+          const drift = dissolve * (30 + (pt.seed % 40));
+          sx += Math.cos(ang) * drift;
+          sy += Math.sin(ang) * drift - dissolve * 22;
+          alpha *= Math.max(0, 1 - dissolve * 1.15);
+        }
+
+        projected.push({ sx, sy, rz, alpha, light: pt.light, hue: pt.hue });
+      }
+      projected.sort((a, b) => a.rz - b.rz);
+
+      ctx.save();
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = '600 9.5px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.shadowColor = 'rgba(255, 45, 149, 0.85)';
+      ctx.shadowBlur = 10;
+
+      for (let i = 0; i < projected.length; i += 2) {
+        const p = projected[i];
+        if (p.alpha <= 0.03) continue;
+        const lum = Math.min(90, 52 + p.light * 36 * pulse);
+        ctx.fillStyle = `hsla(${p.hue}, 100%, ${lum}%, ${p.alpha.toFixed(3)})`;
+        ctx.fillText(PHRASE, p.sx, p.sy);
+      }
+      ctx.restore();
+
+      requestAnimationFrame(frame);
+    }
+
+    requestAnimationFrame(frame);
+  </script>
+</body>
+</html>
